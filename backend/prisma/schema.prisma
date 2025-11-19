@@ -1,0 +1,170 @@
+// Full Database Schema
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Role-Based Access Control
+enum UserRole {
+  CUSTOMER
+  STORE_OWNER
+  MANAGER
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String
+  role          UserRole       @default(CUSTOMER)
+  firstName     String?
+  lastName      String?
+  isActive      Boolean        @default(true)
+  ownedStore    Store?
+  orders        Order[]
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+  cart          Cart?
+}
+
+model Store {
+  id       String    @id @default(uuid())
+  name     String
+  location String
+  isActive Boolean   @default(true)
+  ownerId  String    @unique
+  owner    User      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  products Product[]
+  orders   Order[]
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  products Product[]
+}
+
+model Product {
+  id          String         @id @default(uuid())
+  name        String
+  description String?
+  price       Float
+  storeId     String
+  store       Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  categoryId  Int?
+  category    Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  isAvailable Boolean        @default(true)
+  images      ProductImage[]
+  inventory   Inventory?
+  orderItems  OrderItem[]
+  cartItems   CartItem[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([storeId, categoryId])
+}
+
+model ProductImage {
+  id          String  @id @default(uuid())
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  s3Key       String // Key to retrieve from MinIO/S3
+  url         String // Public URL (or MinIO endpoint)
+  isThumbnail Boolean @default(false)
+
+  @@unique([productId, s3Key])
+}
+
+model Inventory {
+  id                String   @id @default(uuid())
+  productId         String   @unique
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  stockQuantity     Int      @default(0)
+  reservedQuantity  Int      @default(0) // Inventory held for pending orders
+  lowStockThreshold Int      @default(10)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model Order {
+  id              String      @id @default(uuid())
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  storeId         String
+  store           Store       @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  status          OrderStatus @default(PENDING)
+  totalAmount     Float
+  shippingAddress Json // JSON structure for address details
+  paymentIntentId String?
+  items           OrderItem[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([storeId, status])
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELED
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity  Int
+  unitPrice Float
+
+  @@unique([orderId, productId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Cart {
+  id        String     @id @default(uuid())
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  id        String  @id @default(uuid())
+  cartId    String
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity  Int     @default(1)
+
+  @@unique([cartId, productId])
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  details    Json? // Detailed log of changes
+  timestamp  DateTime @default(now())
+
+  @@index([entityType, entityId])
+}

@@ -1,0 +1,9 @@
+# Backend requirements for NestJS + Prisma + PostgreSQL
+nestjs
+prisma
+passport
+passport-jwt
+bcrypt
+rxjs
+reflect-metadata
+pg
